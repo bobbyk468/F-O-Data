@@ -434,6 +434,9 @@ def _fetch_job(job):
 
     global _WORKER_KITE
     token, sym, from_date, to_date, out_dir, resume = job
+    fname = f"{slug(sym)}_5min.csv"
+    print(f"  > [5min] {fname}  processing", flush=True)
+    t0 = time.time()
     buf = io.StringIO()
     n = -1
     with contextlib.redirect_stdout(buf):
@@ -447,7 +450,14 @@ def _fetch_job(job):
             n = fetch_one_index(_WORKER_KITE, token, sym, from_date, to_date, out_dir, resume=resume)
         except Exception as e:  # keep the other symbols going; the wrapper greps for "Error:"
             print(f"Error: {sym}: {type(e).__name__}: {e}")
-    return sym, buf.getvalue(), n
+    out = buf.getvalue()
+    m = re.search(r"Resume: (\d+) bars", out)
+    before = int(m.group(1)) if m else 0
+    if n < 0:
+        summary = f"  x [5min] {fname}  FAILED (file left unchanged, {time.time() - t0:.0f}s)"
+    else:
+        summary = f"  + [5min] {fname}  {n - before:+,} rows ({n:,} total, {time.time() - t0:.0f}s)"
+    return sym, out + summary + "\n", n
 
 
 def fetch_many(jobs, workers):

@@ -152,6 +152,7 @@ def _work(job):
     """Worker process: own session, one file. Returns (key, ok, detail)."""
     global _KITE
     key, path, token, to_date, delay = job
+    print(f"  > [1min] {key}_1min.csv  processing", flush=True)
     try:
         if _KITE is None:
             from jugaad_trader import Zerodha
@@ -202,10 +203,10 @@ def main() -> int:
         nonlocal done
         if ok:
             done += 1
-            print(f"[{n}/{len(jobs)}] [done] {key}: {detail}", flush=True)
+            print(f"  + [1min] {key}_1min.csv  {detail}  ({n}/{len(jobs)})", flush=True)
         else:
             failed.append(key)
-            print(f"[{n}/{len(jobs)}] FAILED {key}: {detail}", flush=True)
+            print(f"  x [1min] {key}_1min.csv  FAILED: {detail}  ({n}/{len(jobs)})", flush=True)
 
     if args.workers > 1:
         with Pool(max(1, min(args.workers, 8))) as pool:

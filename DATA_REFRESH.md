@@ -24,6 +24,20 @@ Additional stages added after the original four (all in `refresh_data.sh`):
 `fetch_code/update_5min_stragglers.py` (5min stocks that left the F&O list), `fetch_code/build_nifty50_index_volume.py`,
 `fetch_code/update_1min.py` (extends the 1min files) and `data/indices/resample_15min_to_30min.py` (derived timeframes).
 
+**Parallel mode:** `PARALLEL=1 bash scripts/refresh_data.sh` (or `PARALLEL=1 scripts/daily_refresh.sh`) runs three independent
+lanes at the same time: `5min` (indices -> F&O stocks -> stragglers -> NIFTY 50 volume), `15min` (15min + EOD -> derived NIFTY 50
+timeframes) and `1min`. Each lane uses `PARALLEL_WORKERS` workers (default 3); output lines are prefixed `[5min]`, `[15min]`,
+`[1min]`; failures are collected from all lanes and the script still exits 1 if any stage failed. Measured 2026-12-02: ~9.5 min vs
+~13 min sequential, no rate-limit errors (the 15min + EOD lane is the bottleneck). Default stays sequential; do not raise
+`PARALLEL_WORKERS` much beyond 3-4 (Kite allows ~3 historical requests/s).
+
+**Watching a run:** every stage prints the command it runs and when it started/finished, e.g.
+`[5min] $ python -u fetch_fo_stocks_5min.py --workers 3 --to-date 2026-12-02   [started 17:05:40]` ... `finished 5min F&O stocks in 160s (exit 0)`,
+with two lines per file in between, tagged with the timeframe and file name: `  > [15min] tcs_15min.csv  processing` when a worker picks the
+file up and `  + [15min] tcs_15min.csv  +25 rows (69,350 total, 6s)` when it is done (`  x` = failed, file left unchanged). The 5min and 1min
+scripts use the same `[5min]` / `[1min]` tags; the daily bars are tagged `[eod]`. `daily_refresh.sh` prints the same to the terminal and writes it to
+`logs/daily_refresh_YYYYMMDD.log`; from another terminal: `tail -f logs/daily_refresh_$(date +%Y%m%d).log`.
+
 **Parallelism:** the 5min indices and F&O stock stages run `--workers 4` (a process per worker, each with its own session;
 Kite allows ~3 requests/s so keep it at 4 or below). Output is buffered per symbol so log lines do not interleave. Full 5min
 stage: ~3 min instead of ~25 min.

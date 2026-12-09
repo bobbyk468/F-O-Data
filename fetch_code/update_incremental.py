@@ -196,7 +196,7 @@ def _fetch_eod_full(kite, token: int, start: date, end: date, delay: float) -> l
     return out
 
 
-def _update_indices15_one(job: UpdateJob) -> tuple[str, int]:
+def _update_indices15_one_impl(job: UpdateJob) -> tuple[str, int]:
     kite = Zerodha()
     kite.set_access_token()
     out_path = Path(job.out_path)
@@ -236,7 +236,7 @@ def _update_indices15_one(job: UpdateJob) -> tuple[str, int]:
     return (job.symbol, len(full))
 
 
-def _update_eod_one(job: UpdateJob) -> tuple[str, int]:
+def _update_eod_one_impl(job: UpdateJob) -> tuple[str, int]:
     kite = Zerodha()
     kite.set_access_token()
     out_path = Path(job.out_path)
@@ -272,6 +272,42 @@ def _update_eod_one(job: UpdateJob) -> tuple[str, int]:
     full = enrich_eod_df(full)
     full[COLS_EOD].to_csv(out_path, index=False)
     return (job.symbol, len(full))
+
+
+def _tf_label(job: UpdateJob) -> str:
+    return "15min" if job.kind in ("indices15", "fo15") else "eod"
+
+
+def _count_rows(path) -> int:
+    try:
+        with open(path, "rb") as f:
+            return sum(chunk.count(b"\n") for chunk in iter(lambda: f.read(1 << 22), b"")) - 1
+    except OSError:
+        return 0
+
+
+def _with_progress(impl, job: UpdateJob) -> tuple[str, int]:
+    """Print one line when a file starts and one when it ends: timeframe, file name, rows added."""
+    tf, name = _tf_label(job), Path(job.out_path).name
+    before = _count_rows(job.out_path)
+    print(f"  > [{tf}] {name}  processing", flush=True)
+    t0 = time.time()
+    sym, n = impl(job)
+    if n < 0:
+        print(f"  x [{tf}] {name}  FAILED, file left unchanged ({time.time() - t0:.0f}s)", flush=True)
+    elif n == 0:
+        print(f"  - [{tf}] {name}  skipped (no existing file)", flush=True)
+    else:
+        print(f"  + [{tf}] {name}  {n - before:+,} rows ({n:,} total, {time.time() - t0:.0f}s)", flush=True)
+    return sym, n
+
+
+def _update_indices15_one(job: UpdateJob) -> tuple[str, int]:
+    return _with_progress(_update_indices15_one_impl, job)
+
+
+def _update_eod_one(job: UpdateJob) -> tuple[str, int]:
+    return _with_progress(_update_eod_one_impl, job)
 
 
 def build_jobs(only: str, delay: float, to_date: Optional[date] = None) -> list[UpdateJob]:
@@ -419,13 +455,10 @@ def main() -> int:
         if workers == 1:
             out = []
             for i, j in enumerate(jobs, start=1):
-                print(f"[{i}/{len(jobs)}] {j.kind} {j.symbol} -> {j.out_path}")
-                sys.stdout.flush()
                 fn = _update_indices15_one if j.kind in ("indices15", "fo15") else _update_eod_one
-                sym, n = fn(j)
-                print(f"[done] {sym}: {n} rows")
-                sys.stdout.flush()
-                out.append((sym, n))
+                out.append(fn(j))
+                if i % 20 == 0 or i == len(jobs):
+                    print(f"  progress: {i}/{len(jobs)} files", flush=True)
             return out
         else:
             # Dispatch based on kind (two pools to keep function pickle simple)
@@ -434,16 +467,16 @@ def main() -> int:
             results: list[tuple[str, int]] = []
             if idx_jobs:
                 with Pool(workers) as pool:
-                    for sym, n in pool.imap_unordered(_update_indices15_one, idx_jobs):
-                        print(f"[done] {sym}: {n} rows")
-                        sys.stdout.flush()
+                    for k, (sym, n) in enumerate(pool.imap_unordered(_update_indices15_one, idx_jobs), 1):
                         results.append((sym, n))
+                        if k % 20 == 0 or k == len(idx_jobs):
+                            print(f"  progress: 15min {k}/{len(idx_jobs)} files", flush=True)
             if eod_jobs:
                 with Pool(workers) as pool:
-                    for sym, n in pool.imap_unordered(_update_eod_one, eod_jobs):
-                        print(f"[done] {sym}: {n} rows")
-                        sys.stdout.flush()
+                    for k, (sym, n) in enumerate(pool.imap_unordered(_update_eod_one, eod_jobs), 1):
                         results.append((sym, n))
+                        if k % 20 == 0 or k == len(eod_jobs):
+                            print(f"  progress: eod {k}/{len(eod_jobs)} files", flush=True)
             return results
 
     try:

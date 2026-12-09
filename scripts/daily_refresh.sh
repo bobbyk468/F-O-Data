@@ -2,6 +2,8 @@
 # Unattended daily run: safety checks -> refresh all timeframes -> push to GitHub -> notify.
 # Log: logs/daily_refresh_YYYYMMDD.log   Status of the last run: logs/last_run.txt
 # Exit codes: 0 ok / nothing to do, 1 refresh had failures (not pushed), 2 refused to start, 3 push failed.
+# Env: TO_DATE=YYYY-MM-DD (default today), NO_PUSH=1 (skip the push), PARALLEL=1 (run the 5min / 15min+EOD / 1min lanes at the
+#      same time, ~9 min instead of ~13; see refresh_data.sh).
 set -uo pipefail
 
 export TZ=Asia/Kolkata
@@ -75,6 +77,7 @@ fi
 
 # --- refresh (caffeinate keeps the Mac awake while it runs) ---
 START_TS=$SECONDS
+echo "refresh mode: parallel=${PARALLEL:-0}"
 caffeinate -i bash scripts/refresh_data.sh
 RC=$?
 echo "refresh_data.sh exit code: ${RC} (took $(( (SECONDS - START_TS) / 60 )) min)"
